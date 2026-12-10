@@ -256,6 +256,12 @@ function get_node_value(node::ConstantNode)
     return node.value[]
 end
 
+"""Set a constant node's value, allowing numeric optimization to promote its type."""
+function set_node_value!(node::ConstantNode, value)
+    node.value = Ref(value)
+    return value
+end
+
 # constant nodes are not resetted
 function reset_node_value!(node::ConstantNode)
     return

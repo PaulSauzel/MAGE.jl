@@ -188,7 +188,8 @@ function evaluate_program(
         program::Program,
         chromosomes_types::Vector{<:T},
         metalibrary::MetaLibrary,
-        safe::Bool = true
+        safe::Bool = true,
+        node_multipliers::AbstractDict{String, <:Real} = Dict{String, Float64}(),
     )::Any where {T <: Type}
     calling_node = nothing
     @assert length(program) > 0
@@ -200,7 +201,7 @@ function evaluate_program(
             if safe
                 return_type = chromosomes_types[operation.calling_node.y_position]
             end
-            _run_op(operation, si, return_type)
+            _run_op(operation, si, return_type, node_multipliers)
         end
         calling_node = program.program[end].calling_node
     end
@@ -209,11 +210,16 @@ function evaluate_program(
     return get_node_value(calling_node)
 end
 
-function _run_op(::AbstractOperation, ::SharedInput, return_type::Type{T}) where {T}
+function _run_op(::AbstractOperation, ::SharedInput, return_type::Type{T}, node_multipliers) where {T}
     throw("NOT IMPLEMENTED")
 end
 
-function _run_op(operation::Operation, program_inputs::SharedInput, return_type::Type{T}) where {T}
+function _run_op(
+        operation::Operation,
+        program_inputs::SharedInput,
+        return_type::Type{T},
+        node_multipliers::AbstractDict{String, <:Real},
+    ) where {T}
     # operation = program[idx_op]
     fn, calling_node, inputs = (operation.fn, operation.calling_node, operation.inputs)
     return if calling_node.value === nothing
@@ -224,6 +230,10 @@ function _run_op(operation::Operation, program_inputs::SharedInput, return_type:
         @debug "Evaluating $fname"
 
         @timeit_debug to "Calc res" res = evaluate_fn_wrapper(fn, inputs_values)
+        if haskey(node_multipliers, calling_node.id)
+            res isa Float64 || throw(ArgumentError("Node multipliers can only scale Float64 node outputs"))
+            res *= node_multipliers[calling_node.id]
+        end
         @assert res isa return_type "$(fname) $(typeof.(inputs_values))"
         if !(res isa return_type)
             if isdefined(Main, :Infiltrator)
@@ -255,11 +265,12 @@ function evaluate_individual_programs(
         individual_programs::IndividualPrograms,
         chromosomes_types::Vector{<:T},
         metalibrary::MetaLibrary,
-        safe::Bool = true
+        safe::Bool = true,
+        node_multipliers::AbstractDict{String, <:Real} = Dict{String, Float64}(),
     )::Vector{<:Any} where {T <: Type}
     @timeit_debug to "eval_ind_progs. eval each prog" @inbounds begin
         outs = ntuple(
-            i -> evaluate_program(individual_programs[i], chromosomes_types, metalibrary, safe),
+            i -> evaluate_program(individual_programs[i], chromosomes_types, metalibrary, safe, node_multipliers),
             length(individual_programs.programs),
         )
         ind_outputs = collect(outs)

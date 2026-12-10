@@ -319,6 +319,91 @@ struct IndividualPrograms <: AbstractIndividualPrograms
     programs::Vector{<:AbstractProgram}
 end
 
+
+# Constants are stored as ConstantNodes in operation inputs. Collect only those
+# reachable from decoded operations, preserving a stable traversal order and
+# de-duplicating nodes shared by multiple operations or outputs.
+function _active_program_constants(program::Program)
+    constants = ConstantNode[]
+    seen = IdDict{ConstantNode, Nothing}()
+    for operation in program
+        operation isa Operation || continue
+        for operation_input in operation.inputs
+            node = operation_input.input
+            if node isa ConstantNode && get_node_value(node) isa Number && !haskey(seen, node)
+                seen[node] = nothing
+                push!(constants, node)
+            end
+        end
+    end
+    return constants
+end
+
+function _active_program_constants(programs::IndividualPrograms)
+    constants = ConstantNode[]
+    seen = IdDict{ConstantNode, Nothing}()
+    for program in programs
+        for node in _active_program_constants(program)
+            if !haskey(seen, node)
+                seen[node] = nothing
+                push!(constants, node)
+            end
+        end
+    end
+    return constants
+end
+
+"""Return numeric constants used by the active operations of a decoded program."""
+get_program_constants(program::Program) = [get_node_value(node) for node in _active_program_constants(program)]
+get_program_constants(programs::IndividualPrograms) = [get_node_value(node) for node in _active_program_constants(programs)]
+
+
+"""Return active Float64 computation node IDs, excluding output-root nodes."""
+function get_program_node_ids(
+        programs::IndividualPrograms,
+        chromosomes_types::Vector{<:Type},
+        target_type::Type = Float64,
+    )::Vector{String}
+    root_nodes = IdDict{CGPNode, Nothing}()
+    for program in programs
+        for operation in program
+            if operation isa Operation && operation.calling_node isa AbstractOutputNode
+                for operation_input in operation.inputs
+                    node = operation_input.input
+                    node isa CGPNode && (root_nodes[node] = nothing)
+                end
+            end
+        end
+    end
+
+    node_ids = String[]
+    seen = IdDict{CGPNode, Nothing}()
+    for program in programs
+        for operation in program
+            operation isa Operation || continue
+            node = operation.calling_node
+            if node isa CGPNode &&
+                    chromosomes_types[node.y_position] === target_type &&
+                    !haskey(root_nodes, node) && !haskey(seen, node)
+                seen[node] = nothing
+                push!(node_ids, node.id)
+            end
+        end
+    end
+    return node_ids
+end
+
+"""Set active numeric constants in traversal order; the input length must match."""
+function set_program_constants!(program::Union{Program, IndividualPrograms}, values::AbstractVector)
+    nodes = _active_program_constants(program)
+    length(values) == length(nodes) || throw(DimensionMismatch("Expected $(length(nodes)) active constants, received $(length(values))"))
+    for (node, value) in zip(nodes, values)
+        value isa Number || throw(ArgumentError("Program constants must be numeric"))
+        set_node_value!(node, value)
+    end
+    return program
+end
+
 #~~~ API ~~~#
 Base.size(ind_progs::IndividualPrograms) = length(ind_progs.programs)
 Base.length(ind_progs::IndividualPrograms) = length(ind_progs.programs)

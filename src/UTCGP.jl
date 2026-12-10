@@ -185,6 +185,8 @@ module UTCGP
     export SequentialProgramInputRef, SequentialTmpRef, NoTypeAssertion
     export compile_program, sequential_source
     export replace_shared_inputs!
+    export get_program_constants, set_program_constants!
+    export get_program_node_ids
     # MUTATIONS
     include("mutations/utils_mutation.jl")
     export where_to_mutate
